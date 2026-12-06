@@ -1587,6 +1587,21 @@ Uint8 SNCPU_TRAPFUNC SnesSystem::Read2000Debug(SNCpuT *pCpu, Uint32 uAddr)
 #endif
 
 
+/* Light gun: latch the counters once the beam has passed
+ * the gun's position, checked lazily when the game looks, as Snes9x does. */
+void SnesSystem::GunTryLatch(SnesSystem *pSnes, Bool bForce)
+{
+	Uint16 uH, uV;
+	if (pSnes->m_IO.GunTryLatch(pSnes->m_uLine,
+	        SNCPUGetCounter(&pSnes->m_Cpu, SNCPU_COUNTER_LINE), bForce, &uH, &uV))
+	{
+		SnesPPURegsT *pPPURegs = (SnesPPURegsT *)pSnes->m_PPU.GetRegs();
+		pPPURegs->ophct.Reg.w = uH;
+		pPPURegs->opvct.Reg.w = uV;
+		pPPURegs->stat78 |= 0x40;
+	}
+}
+
 Uint8 SNCPU_TRAPFUNC SnesSystem::Read2000(SNCpuT *pCpu, Uint32 uAddr)
 {
 	SnesSystem *pSnes = (SnesSystem *)pCpu->pUserData;
@@ -1721,6 +1736,7 @@ Uint8 SNCPU_TRAPFUNC SnesSystem::Read2000(SNCpuT *pCpu, Uint32 uAddr)
 
 	case 0x213c: // OPHCT (PPU2 MDR; high read only replaces bit 0)
 		{
+			GunTryLatch(pSnes, FALSE);
 			Bool bHigh = pPPURegs->ophct.bFlip;
 			Uint8 uData = pPPURegs->ophct.Read8();
 			if (bHigh)
@@ -1731,6 +1747,7 @@ Uint8 SNCPU_TRAPFUNC SnesSystem::Read2000(SNCpuT *pCpu, Uint32 uAddr)
 
 	case 0x213d: // OPVCT (PPU2 MDR; high read only replaces bit 0)
 		{
+			GunTryLatch(pSnes, FALSE);
 			Bool bHigh = pPPURegs->opvct.bFlip;
 			Uint8 uData = pPPURegs->opvct.Read8();
 			if (bHigh)
@@ -1749,6 +1766,7 @@ Uint8 SNCPU_TRAPFUNC SnesSystem::Read2000(SNCpuT *pCpu, Uint32 uAddr)
 
 	case 0x213f: // STAT78: bit 5 comes from PPU2 MDR
 		{
+			GunTryLatch(pSnes, FALSE);
 			Uint8 uData = pPPURegs->stat78;
 			pPPURegs->ophct.Reset();
 			pPPURegs->opvct.Reset();
@@ -2419,6 +2437,8 @@ void SNCPU_TRAPFUNC SnesSystem::Write4000(SNCpuT *pCpu, Uint32 uAddr, Uint8 uDat
                 pPPURegs->opvct.Reg.w = pSnes->m_uLine & 0x1FF;
                 pPPURegs->stat78 |= 0x40;
             }
+            else
+                GunTryLatch(pSnes, (uData & 0x80) ? TRUE : FALSE);
             pIO->m_Regs.wrio = uData;
             break;
 
@@ -4361,6 +4381,7 @@ m_PPU.SetRegionPAL(bPAL);
     PROF_ENTER("ExecVBLANK");
     // set vbl flag at start of vblank
     m_IO.m_Regs.hvbjoy|= 0x80;
+    m_IO.GunEndOfFrame(uVisibleLines); /* light gun: latch position for VBlank reads */
 
 	/* Auto-joy begins later in this scanline; ExecuteLine() schedules
 	 * the phase-aligned start and 4224-clock completion. */

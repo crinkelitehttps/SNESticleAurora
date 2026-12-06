@@ -843,6 +843,7 @@ SRCS := \
 	src/platform/ps2/system/mainloop_load.cpp \
 	src/platform/ps2/system/mainloop_input.cpp \
 	src/platform/ps2/input/guncon.cpp \
+	src/platform/ps2/input/snes_gun.cpp \
 	src/platform/ps2/system/mainloop_exec.cpp \
 	src/platform/ps2/system/mainloop_globals.cpp \
 	src/platform/ps2/system/mainloop_init.cpp \

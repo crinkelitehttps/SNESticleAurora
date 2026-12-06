@@ -296,6 +296,11 @@ public:
 	{
 		m_IO.SetMouseInput(bConnected, nDeltaX, nDeltaY, uButtons);
 	}
+	void	SetGunInput(SnesGunTypeE eType, const SnesGunInputT *pInput)
+	{
+		m_IO.SetGunInput(eType, pInput);
+	}
+	Uint32	GetVisibleLineCount() { return m_PPU.GetFrameVisibleLineCount(); }
 
     void	SaveState(struct SnesStateT *pState);
     Bool	RestoreState(struct SnesStateT *pState);
@@ -325,6 +330,7 @@ public:
 
 
 private:
+	static void GunTryLatch(SnesSystem *pSnes, Bool bForce); /* light gun H/V latch */
 	SNCpuT		m_Cpu;
 	SnesPPU		m_PPU;
 	SnesDMAC	m_DMAC;

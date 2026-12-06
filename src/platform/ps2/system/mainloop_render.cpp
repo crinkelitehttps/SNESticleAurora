@@ -38,6 +38,7 @@
 #include "types.h"
 #include "console.h"
 #include "snes.h"
+#include "snes_gun.h" /* GunCon light guns on SNES */
 #include "rendersurface.h"
 #include "texture.h"
 #include "font.h"
@@ -1476,6 +1477,8 @@ void MainLoopRender()
                 g_GskVideoMode == GSK_VIDMODE_240P ? 2 : 4);
         else if (_pSystem == _pSega)
             PicoDriveBridge_DrawLightGun();
+        else if (_pSystem == _pSnes)
+            SnesGunDrawOverlay();
 
         //PolyTexture(NULL);
         //PolyRect(dx,dy,128,120);

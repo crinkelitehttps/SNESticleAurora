@@ -554,6 +554,208 @@ void SnesIO::SetMouseInput(Bool bConnected, Int32 nDeltaX, Int32 nDeltaY, Uint32
 	m_uMouseHostButtons = uButtons & 0x03U;
 }
 
+/* Light guns, following Snes9x's controls.cpp. */
+enum
+{
+	SCOPE_FIRE      = 0x80,
+	SCOPE_CURSOR    = 0x40,
+	SCOPE_TURBO     = 0x20,
+	SCOPE_PAUSE     = 0x10,
+	SCOPE_OFFSCREEN = 0x02,
+
+	JUST_TRIGGER = 0x80, /* gun 2 bits are these shifted right by one */
+	JUST_START   = 0x20,
+	JUST_SELECT  = 0x08,
+
+	GUN_NO_LATCH = 1000
+};
+
+static SnesGunTypeE s_SnesGunType = SNES_GUN_NONE;
+
+static Bool _SnesGunTitleIs(const char *pTitle, const char *pPrefix)
+{
+	return strncmp(pTitle, pPrefix, strlen(pPrefix)) == 0;
+}
+
+void SnesGunSelectForTitle(const char *pTitle)
+{
+	static const char *const s_Scope[] =
+	{
+		"NINTENDO SCOPE 6", "SUPER SCOPE 6", "BATTLE CLASH", "METAL COMBAT",
+		"YOSHI'S SAFARI", "T2 THE ARCADE GAME", "X ZONE", "TINSTAR",
+		"OPERATION THUNDERBOLT", "BAZOOKA BLITZKRIEG", NULL
+	};
+	int i;
+
+	s_SnesGunType = SNES_GUN_NONE;
+	if (!pTitle)
+		return;
+	if (_SnesGunTitleIs(pTitle, "LETHAL ENFORCERS"))
+		s_SnesGunType = SNES_GUN_JUSTIFIER;
+	for (i = 0; s_Scope[i]; i++)
+		if (_SnesGunTitleIs(pTitle, s_Scope[i]))
+			s_SnesGunType = SNES_GUN_SUPERSCOPE;
+	if (s_SnesGunType != SNES_GUN_NONE)
+		printf("[SNES/Gun] %s for \"%s\"\n",
+		       s_SnesGunType == SNES_GUN_JUSTIFIER ? "Justifier" : "Super Scope",
+		       pTitle);
+}
+
+SnesGunTypeE SnesGunGetType(void)
+{
+	return s_SnesGunType;
+}
+
+void SnesIO::SetGunInput(SnesGunTypeE eType, const SnesGunInputT *pInput)
+{
+	if (eType == SNES_GUN_NONE || !pInput)
+	{
+		m_uGunType = SNES_GUN_NONE;
+		m_nGunLatchV = GUN_NO_LATCH;
+		return;
+	}
+	if (m_uGunType != (Uint8)eType)
+	{
+		memset(&m_GunPrev, 0, sizeof(m_GunPrev));
+		m_uScopePhys = m_uScopeNext = m_uScopeRead = 0;
+		m_uJustifierSelect = 0;
+		m_uGunSerial = 0;
+		m_uGunReadIndex = 32;
+		m_nGunLatchV = GUN_NO_LATCH;
+	}
+	m_uGunType = (Uint8)eType;
+	m_Gun = *pInput;
+
+	if (eType == SNES_GUN_SUPERSCOPE)
+	{
+		/* Fire and cursor count once per press unless turbo is on; pause
+		   once per press. Offscreen is sampled with fire or cursor. */
+		Uint8 held = 0, prev = 0, pressed, released;
+		if (m_Gun.trigger[0])     held |= SCOPE_FIRE;
+		if (m_Gun.cursor)         held |= SCOPE_CURSOR;
+		if (m_Gun.start[0])       held |= SCOPE_PAUSE;
+		if (m_GunPrev.trigger[0]) prev |= SCOPE_FIRE;
+		if (m_GunPrev.cursor)     prev |= SCOPE_CURSOR;
+		if (m_GunPrev.start[0])   prev |= SCOPE_PAUSE;
+		pressed = held & ~prev;
+		released = prev & ~held;
+
+		if (m_Gun.offscreen[0]) m_uScopePhys |= SCOPE_OFFSCREEN;
+		else                    m_uScopePhys &= ~SCOPE_OFFSCREEN;
+		if (m_Gun.turbo && !m_GunPrev.turbo)
+		{
+			m_uScopePhys ^= SCOPE_TURBO;
+			if (m_uScopePhys & SCOPE_TURBO)
+				m_uScopeNext |= m_uScopePhys & (SCOPE_FIRE | SCOPE_CURSOR);
+			else
+				m_uScopeNext &= ~(SCOPE_FIRE | SCOPE_CURSOR);
+		}
+		m_uScopePhys |= pressed;
+		m_uScopeNext |= pressed;
+		m_uScopePhys &= ~released;
+		m_uScopeNext &= SCOPE_OFFSCREEN | ~released;
+	}
+	m_GunPrev = m_Gun;
+}
+
+/* Rising strobe edge: load the 32 bits the gun will shift out. */
+void SnesIO::StrobeGun()
+{
+	m_uGunReadIndex = 0;
+	if (m_uGunType == SNES_GUN_SUPERSCOPE)
+	{
+		if (m_uScopeNext & SCOPE_FIRE)
+		{
+			m_uScopeNext &= ~SCOPE_TURBO;
+			m_uScopeNext |= m_uScopePhys & SCOPE_TURBO;
+		}
+		if (m_uScopeNext & (SCOPE_FIRE | SCOPE_CURSOR))
+		{
+			m_uScopeNext &= ~SCOPE_OFFSCREEN;
+			m_uScopeNext |= m_uScopePhys & SCOPE_OFFSCREEN;
+		}
+		m_uScopeRead = m_uScopeNext;
+		m_uScopeNext &= ~SCOPE_PAUSE;
+		if (!(m_uScopePhys & SCOPE_TURBO))
+			m_uScopeNext &= ~(SCOPE_FIRE | SCOPE_CURSOR);
+		m_uGunSerial = ((Uint32)m_uScopeRead << 24) | 0x00FFFFFFU;
+	}
+	else if (m_uGunType == SNES_GUN_JUSTIFIER)
+	{
+		Uint32 b = 0, i;
+		m_uJustifierSelect ^= 1;
+		if (m_Gun.trigger[0]) b |= JUST_TRIGGER;
+		if (m_Gun.start[0])   b |= JUST_START;
+		if (m_uJustifierSelect) b |= JUST_SELECT;
+		if (m_Gun.present[1])
+		{
+			if (m_Gun.trigger[1]) b |= JUST_TRIGGER >> 1;
+			if (m_Gun.start[1])   b |= JUST_START >> 1;
+		}
+		/* 24 id bits (0xAA7000, least significant first), then buttons. */
+		m_uGunSerial = b;
+		for (i = 0; i < 24; i++)
+			if ((0xAA7000U >> i) & 1)
+				m_uGunSerial |= 0x80000000U >> i;
+	}
+}
+
+Uint8 SnesIO::ReadSerialGun()
+{
+	Uint8 bit;
+	if (m_Regs.joydata & 1) /* strobe held: no shifting */
+		return (m_uGunType == SNES_GUN_SUPERSCOPE) ? (m_uScopeRead >> 7) : 0;
+	if (m_uGunReadIndex >= 32)
+		return 1;
+	bit = (Uint8)((m_uGunSerial >> (31 - m_uGunReadIndex)) & 1);
+	m_uGunReadIndex++;
+	return bit;
+}
+
+void SnesIO::GunEndOfFrame(Uint32 uVisibleLines)
+{
+	Int32 x, y, i = -1;
+
+	m_nGunLatchV = GUN_NO_LATCH;
+	if (m_uGunType == SNES_GUN_SUPERSCOPE)
+	{
+		if (!(m_uScopePhys & SCOPE_OFFSCREEN) &&
+		    (m_uScopeNext & (SCOPE_FIRE | SCOPE_CURSOR)))
+			i = 0;
+	}
+	else if (m_uGunType == SNES_GUN_JUSTIFIER)
+	{
+		i = m_uJustifierSelect;
+		if (i == 1 && !m_Gun.present[1])
+			i = -1;
+	}
+	if (i < 0 || !m_Gun.present[i] || m_Gun.offscreen[i])
+		return;
+
+	x = m_Gun.x[i] + 40;
+	if (x > 295) x = 295;
+	if (x < 40)  x = 40;
+	y = m_Gun.y[i];
+	if (y > (Int32)uVisibleLines - 1) y = (Int32)uVisibleLines - 1;
+	if (y < 0) y = 0;
+	m_nGunLatchH = x;
+	m_nGunLatchV = y + 1;
+}
+
+Bool SnesIO::GunTryLatch(Uint32 uLine, Int32 nLineClocks, Bool bForce,
+                         Uint16 *pH, Uint16 *pV)
+{
+	if (m_nGunLatchV >= GUN_NO_LATCH)
+		return FALSE;
+	if ((Int32)uLine < m_nGunLatchV ||
+	    ((Int32)uLine == m_nGunLatchV && nLineClocks < m_nGunLatchH * 4))
+		return FALSE;
+	*pH = (Uint16)m_nGunLatchH;
+	*pV = (Uint16)m_nGunLatchV;
+	m_nGunLatchV = GUN_NO_LATCH;
+	return (bForce || (m_Regs.wrio & 0x80)) ? TRUE : FALSE;
+}
+
 Uint8 SnesIO::ReadSerialPad(Uint32 uPad)
 {
 	// read top-most joypad bit
@@ -601,6 +803,9 @@ Uint8 SnesIO::ReadSerial1()
 	 * Turbo File occupies controller port 2 and drives D0/D1 itself. */
 	if (SnesTurboFileEnabled())
 		return (Uint8)(_SnesTurboFileReadPort2(m_Regs.wrio) | 0x1C);
+
+	if (m_uGunType != SNES_GUN_NONE)
+		return (Uint8)(ReadSerialGun() | 0x1C);
 
 	// if joypads 2,3,4 are all disconnected then assume no multitap is installed
 	if (
@@ -690,6 +895,8 @@ void SnesIO::WriteSerial(Uint8 uData)
 		}
 		if (m_bMouse0Connected)
 			m_uMouseReadIndex = 0;
+		if (m_uGunType != SNES_GUN_NONE)
+			StrobeGun();
 	}
 
 	/* Capture on falling edge so sensitivity-cycle reads while strobe is high
@@ -715,6 +922,8 @@ void SnesIO::UpdateJoyPads()
 	else
 		m_Regs.joy1.w = m_Regs.joyserial[0];
 	m_Regs.joy2.w = m_Regs.joyserial[1];
+	if (m_uGunType != SNES_GUN_NONE)
+		m_Regs.joy2.w = (Uint16)(m_uGunSerial >> 16);
 
 	// multitap enabled?
 	if (m_Regs.wrio & 0x80)
@@ -752,6 +961,7 @@ void SnesIO::Reset()
 	 * WRIO ($4201) powers on at $FF. Bit 7 enables the PPU /EXTLATCH
 	 * sampled by reads of $2137. */
 	m_Regs.wrio = 0xFF;
+	m_nGunLatchV = GUN_NO_LATCH;
 }
 
 void SnesIO::LatchInput(Emu::SysInputT  *pInput)

@@ -64,6 +64,29 @@ Uint8 *SnesTurboFileGetData(void);
 Bool SnesTurboFileDirty(void);
 void SnesTurboFileClearDirty(void);
 
+/* Light guns on controller port 2: a Super Scope, or one or two Konami
+ * Justifiers. The protocol and the H/V latch timing follow Snes9x. */
+typedef enum SnesGunTypeE
+{
+	SNES_GUN_NONE = 0,
+	SNES_GUN_SUPERSCOPE,
+	SNES_GUN_JUSTIFIER
+} SnesGunTypeE;
+
+void SnesGunSelectForTitle(const char *pTitle);
+SnesGunTypeE SnesGunGetType(void);
+
+typedef struct SnesGunInputT
+{
+	Int32	x[2], y[2];	/* screen dot and line, from the top-left visible pixel */
+	Uint8	present[2];	/* [1]: second (pink) Justifier */
+	Uint8	offscreen[2];	/* no light: never latches */
+	Uint8	trigger[2];	/* Justifier trigger / Super Scope fire */
+	Uint8	start[2];	/* Justifier start / Super Scope pause */
+	Uint8	cursor;		/* Super Scope only */
+	Uint8	turbo;		/* Super Scope only: each press toggles turbo */
+} SnesGunInputT;
+
 struct SnesIORegsT
 {
 	SnesReg16T  	wrdiv;
@@ -114,6 +137,19 @@ class SnesIO
 	void			UpdateMousePacketSpeed();
 	Uint16			GetMouseAutoWord() const;
 
+	/* Light gun in port 2, host state outside SysInputT like the mouse. */
+	Uint8			m_uGunType;		/* SnesGunTypeE, NONE = normal pad */
+	SnesGunInputT	m_Gun;
+	SnesGunInputT	m_GunPrev;
+	Uint32			m_uGunSerial;	/* 32 bits shifted out MSB first */
+	Uint8			m_uGunReadIndex;
+	Uint8			m_uJustifierSelect;
+	Uint8			m_uScopePhys, m_uScopeNext, m_uScopeRead;
+	Int32			m_nGunLatchH, m_nGunLatchV;	/* V >= 1000: none pending */
+
+	Uint8			ReadSerialGun();
+	void			StrobeGun();
+
 public:
 	SnesIORegsT		m_Regs;
 
@@ -126,6 +162,14 @@ public:
 
 	void	LatchInput(Emu::SysInputT *pInput);
 	void	SetMouseInput(Bool bConnected, Int32 nDeltaX, Int32 nDeltaY, Uint32 uButtons);
+	/* Once per frame before it runs; eType NONE (or pInput NULL) unplugs. */
+	void	SetGunInput(SnesGunTypeE eType, const SnesGunInputT *pInput);
+	/* At the start of VBlank: choose the latch position for the coming reads. */
+	void	GunEndOfFrame(Uint32 uVisibleLines);
+	/* Has the beam passed the gun's position? Then return the counters to
+	   latch (bForce: latch even with WRIO bit 7 clear). */
+	Bool	GunTryLatch(Uint32 uLine, Int32 nLineClocks, Bool bForce,
+	                    Uint16 *pH, Uint16 *pV);
 	void	WriteSerial(Uint8 uData);
 	Uint8	ReadSerial0();
 	Uint8	ReadSerial1();

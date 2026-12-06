@@ -60,6 +60,7 @@
 #include "input.h"
 #include "snes.h"
 #include "snio.h" /* AURORA_FAMICOM_MIC_CFG41_20260828: NES/FDS microphone carrier */
+#include "snes_gun.h" /* GunCon light guns on SNES */
 #include "rendersurface.h"
 #include "mixbuffer.h"
 #include "prof.h"
@@ -977,6 +978,7 @@ Bool MainLoopProcess()
 						nSnesMouseY,
 						uSnesMouseButtons);
 				_SnesMouseWasActive = bSnesMouse;
+				SnesGunUpdate(_pSnes); /* GunCon light guns in port 2 */
 				{
 					#if AURORA_C4_PROFILER
 					AuroraC4ProfilerHostCoreBegin();

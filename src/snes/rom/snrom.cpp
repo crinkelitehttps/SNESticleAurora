@@ -63,6 +63,7 @@ Bool g_SnesCompatSunsetRidersObj128 = FALSE;
 void SnesRomResetRuntimeCompatForExternalDevice(void)
 {
     SnesTurboFileSelectForCRC(0);
+    SnesGunSelectForTitle(NULL);
     g_SnesCompatZeroInit = FALSE;
     g_SnesCompatHongKong97SPCBoot = FALSE;
     g_SnesCompatTopGearFastRom = FALSE;
@@ -1882,6 +1883,7 @@ if (m_pRomData && m_uRomBytes)
     }
 
 	SetCartInfo(pCartInfo);
+	SnesGunSelectForTitle((const char *)m_Name); /* light gun in port 2 */
 
 	/* AURORA_V4_4_CUMULATIVE_20260908
 	 * The interface/base cartridge owns a slot but keeps its ordinary ROM
