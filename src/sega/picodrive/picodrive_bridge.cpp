@@ -759,6 +759,30 @@ static GunconAim s_GunconAim[GUNCON_PLAYERS];
 static GunconAim &s_Guncon = s_GunconAim[0];
 static bool s_JustifierGame = false;
 static int s_JustifierX = 0; /* measured aim correction, in 1/320 of the width */
+static bool s_PhaserGame = false; /* Master System Light Phaser in port 1 */
+static bool s_MenacerGame = false; /* Mega Drive Menacer in port 2 */
+
+/* Light Phaser games, by CRC32 of the headerless ROM. */
+static const Uint32 s_PhaserCRC[] = {
+    0x4b051022, /* Shooting Gallery (USA, Europe, Brazil) */
+    0x5fc74d2a, /* Gangster Town (USA, Europe, Brazil) */
+    0xfbe5cfbb, /* Missile Defense 3-D (USA, Europe, Brazil) */
+    0x205caae8, /* Operation Wolf (Europe, Brazil) */
+    0x0ca95637, /* Laser Ghost (Europe) */
+    0xa908cff5, /* Space Gun (Europe) */
+};
+
+static Uint32 pdCrc32(const unsigned char *p, size_t n)
+{
+    Uint32 c = 0xffffffffu;
+    while (n--)
+    {
+        c ^= *p++;
+        for (int k = 0; k < 8; k++)
+            c = (c >> 1) ^ (0xedb88320u & (0u - (c & 1u)));
+    }
+    return ~c;
+}
 
 static void pdDetectJustifier()
 {
@@ -772,10 +796,32 @@ static void pdDetectJustifier()
     s_JustifierGame = PicoDriveBridge_IsMegaDrive() &&
                       memcmp(t, "ELHTLAE FNROECSR", 16) == 0;
     s_JustifierX = memchr(t + 16, 'I', 8) ? -5 : 12; /* II : first game */
+
+    /* T2: The Arcade Game; "T2 ; THE ARCADE GAME" with bytes swapped. */
+    s_MenacerGame = PicoDriveBridge_IsMegaDrive() &&
+                    memcmp(t, "2T; T EHA CRDA EAGEM", 20) == 0;
+    if (s_MenacerGame)
+        printf("[PicoDrive] Menacer game\n");
+
+    s_PhaserGame = false;
+    if (pdIsMasterSystem() && s_ContentData && s_ContentBytes)
+    {
+        const unsigned char *rom = (const unsigned char *)s_ContentData;
+        size_t n = s_ContentBytes;
+        if ((n & 0x3fff) == 512) { rom += 512; n -= 512; } /* copier header */
+        const Uint32 crc = pdCrc32(rom, n);
+        for (size_t i = 0; i < sizeof(s_PhaserCRC) / sizeof(s_PhaserCRC[0]); i++)
+            if (crc == s_PhaserCRC[i])
+                s_PhaserGame = true;
+        if (s_PhaserGame)
+            printf("[PicoDrive] Light Phaser game, CRC %08x\n", (unsigned)crc);
+    }
 }
 
 static int pdGunLogicalY()
 {
+    if (s_PhaserGame)
+        return (240 - 192) / 2;
     return (240 - ((Pico.video.reg[1] & 8) ? 240 : 224)) / 2;
 }
 
@@ -797,6 +843,35 @@ static void pdUpdateJustifier()
     GunconUpdate(s_GunconAim, pdGunLogicalY(), 8);
     if (!s_Guncon.present)
         return;
+    if (s_MenacerGame)
+    {
+        /* T2 reads the Menacer stretched (crosshair = 1.12 x - 16 in 320ths
+           of the width) and 7.5 lines low; measured in the PC harness. Undo
+           that so its crosshair sits where the gun points. */
+        const GunconAim *a = &s_Guncon;
+        const int lastLine = 239 - 2 * pdGunLogicalY();
+        int x = (a->x * 320 / 256 * 1000 + 16167) / 1122;
+        int y = a->y - 7;
+        if (y < 0) y = 0;
+        if (y > lastLine) y = lastLine;
+        PicoIn.mouse[0] = PicoIn.mouseInt[0] = PicoIn.mouseInt[2] = (short)x;
+        PicoIn.mouse[1] = PicoIn.mouseInt[1] = PicoIn.mouseInt[3] = (short)y;
+        PicoIn.gunx = 0;
+        PicoIn.guny = a->offscreen ? 1000 : 0;
+        return;
+    }
+    if (s_PhaserGame)
+    {
+        /* sms.c scales the aim by 256/320 and 192/224; no light = never
+           near the beam. */
+        const GunconAim *a = &s_Guncon;
+        const int y = a->y > 191 ? 191 : a->y;
+        PicoIn.mouse[0] = PicoIn.mouseInt[0] = PicoIn.mouseInt[2] = (short)(a->x * 320 / 256);
+        PicoIn.mouse[1] = PicoIn.mouseInt[1] = PicoIn.mouseInt[3] = (short)(y * 224 / 192);
+        PicoIn.gunx = 0;
+        PicoIn.guny = a->offscreen ? 1000 : 0;
+        return;
+    }
     pdGunReload(&s_GunconAim[0]);
     pdGunReload(&s_GunconAim[1]);
 
@@ -816,6 +891,37 @@ static void pdUpdateJustifier()
 
 static void pdJustifierPads(uint16_t *masks)
 {
+    if (s_MenacerGame)
+    {
+        /* Port 2 Menacer: trigger = A, rocket (GunCon 2 A, GunCon 1 B) = B,
+           GunCon 2 B = C. T2's menus use pad 1, so the gun's Start and the
+           GunCon 2 direction pad drive pad 1. */
+        const GunconAim *a = &s_Guncon;
+        const unsigned d = a->buttons;
+        const bool start = pdGunStart(a) != 0;
+        if (d & GC2_UP)    masks[0] |= 1u << RETRO_DEVICE_ID_JOYPAD_UP;
+        if (d & GC2_DOWN)  masks[0] |= 1u << RETRO_DEVICE_ID_JOYPAD_DOWN;
+        if (d & GC2_LEFT)  masks[0] |= 1u << RETRO_DEVICE_ID_JOYPAD_LEFT;
+        if (d & GC2_RIGHT) masks[0] |= 1u << RETRO_DEVICE_ID_JOYPAD_RIGHT;
+        if (start)         masks[0] |= 1u << RETRO_DEVICE_ID_JOYPAD_START;
+        masks[1] = 0;
+        if (a->trigger) masks[1] |= 1u << RETRO_DEVICE_ID_JOYPAD_Y; /* MD A */
+        if (d & (a->model == 1 ? GC2_B : GC2_A))
+            masks[1] |= 1u << RETRO_DEVICE_ID_JOYPAD_B;              /* MD B */
+        if (a->model == 2 && (d & GC2_B))
+            masks[1] |= 1u << RETRO_DEVICE_ID_JOYPAD_A;              /* MD C */
+        /* Not the Menacer's own Start: holding it on T2's menu makes the
+           game grey out the Menacer options. */
+        return;
+    }
+    if (s_PhaserGame)
+    {
+        /* Port 1: trigger = button 1, Start (GunCon 1: A) = Pause. The pad
+           in port 1 keeps working alongside. */
+        if (s_Guncon.trigger)     masks[0] |= 1u << RETRO_DEVICE_ID_JOYPAD_B;
+        if (pdGunStart(&s_Guncon)) masks[0] |= 1u << RETRO_DEVICE_ID_JOYPAD_START;
+        return;
+    }
     const GunconAim *b = &s_GunconAim[0], *p = &s_GunconAim[1];
     const unsigned d = b->buttons;
     if (d & GC2_UP)    masks[0] |= 1u << RETRO_DEVICE_ID_JOYPAD_UP;
@@ -831,14 +937,15 @@ static void pdJustifierPads(uint16_t *masks)
 
 bool PicoDriveBridge_LightGunActive(void)
 {
-    return s_GameLoaded && s_JustifierGame && s_Guncon.present;
+    return s_GameLoaded && (s_JustifierGame || s_PhaserGame || s_MenacerGame) &&
+           s_Guncon.present;
 }
 
 void PicoDriveBridge_DrawLightGun(void)
 {
     if (PicoDriveBridge_LightGunActive())
         GunconDrawOverlay(pdGunLogicalY());
-    if (s_GameLoaded && s_JustifierGame)
+    if (s_GameLoaded && (s_JustifierGame || s_PhaserGame || s_MenacerGame))
         GunconDrawDebug();
 }
 
@@ -866,22 +973,31 @@ static void pdApplyPortTypes()
     else
         desired1 = PICO_INPUT_NOTHING;
 
-    if (PicoDriveBridge_LightGunActive())
+    if (PicoDriveBridge_LightGunActive() && s_PhaserGame)
+        desired0 = PICO_INPUT_LIGHT_GUN;
+    else if (PicoDriveBridge_LightGunActive() && s_MenacerGame)
+        desired1 = PICO_INPUT_LIGHT_GUN;
+    else if (PicoDriveBridge_LightGunActive())
     {
         desired0 = PICO_INPUT_PAD_3BTN;
         desired1 = PICO_INPUT_JUSTIFIER;
     }
 
+    bool changed = false;
     if (desired0 != s_LastPortType[0])
     {
         PicoSetInputDevice(0, (enum input_device)desired0);
         s_LastPortType[0] = desired0;
+        changed = true;
     }
     if (desired1 != s_LastPortType[1])
     {
         PicoSetInputDevice(1, (enum input_device)desired1);
         s_LastPortType[1] = desired1;
+        changed = true;
     }
+    if (changed && is8bit && (PicoIn.AHW & PAHW_SMS))
+        PicoPrepareMS(); /* the light phaser flag follows the port types */
 }
 
 static bool pdIsGameGear()
@@ -1681,6 +1797,8 @@ bool PicoDriveBridge_LoadDisc(const char *pPath, const char *pSystemPath)
 void PicoDriveBridge_UnloadGame(void)
 {
     s_JustifierGame = false;
+    s_PhaserGame = false;
+    s_MenacerGame = false;
     if (s_Initialized)
     {
         if (s_GameLoaded)
@@ -1975,7 +2093,7 @@ void PicoDriveBridge_RunFrame(Emu::SysInputT *pInput,
     s_pMix = pMixBuf;
 
     /* Count only frames that reach the TV: the white flash has to be seen. */
-    if (s_JustifierGame && !skipVideo)
+    if ((s_JustifierGame || s_PhaserGame || s_MenacerGame) && !skipVideo)
         pdUpdateJustifier();
     pdApplyPortTypes();
     if (s_MouseActive)
