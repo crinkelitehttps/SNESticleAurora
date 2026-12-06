@@ -58,6 +58,7 @@ extern "C" void quicknes_snesticle_ext_set_turbofile(int enable); /* AURORA_CD_A
 extern "C" void quicknes_snesticle_ext_set_battlebox(int enable); /* AURORA_QN_BATTLEBOX_V5_20260829 */
 extern "C" void quicknes_snesticle_ext_set_lightgun(int mode); /* AURORA_QN_LIGHTGUN_CURSOR_V7_20260829 */
 extern "C" void quicknes_snesticle_ext_set_lightgun_state(int x, int y, int trigger, int offscreen);
+extern "C" void quicknes_snesticle_lightgun_pal_flash_timing(int on);
 extern "C" void quicknes_snesticle_ext_set_arkanoid_state(unsigned int paddle, int fire);
 extern "C" void quicknes_snesticle_ext_reset_bus(void);
 extern "C" unsigned char *quicknes_snesticle_ext_turbofile_data(void);
@@ -1027,6 +1028,8 @@ bool QuicknesBridge_LoadGame(const void *pData, size_t nBytes, const char *pName
         /* AURORA_PCE_SCALING_LIGHTGUN_TOGGLE_V2_20260830
          * Light Gun detection is deliberately CRC32-only. */
         s_LightGunDetectedMode = qLightGunModeForCrc(detectCrc);
+        /* Operation Wolf (Europe) */
+        quicknes_snesticle_lightgun_pal_flash_timing(detectCrc == 0x5529431FU);
         s_LightGunMode = s_LightGunEnabled
             ? s_LightGunDetectedMode
             : QN_GUN_NONE;
