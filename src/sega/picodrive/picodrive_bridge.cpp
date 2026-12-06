@@ -24,6 +24,7 @@ extern AudMixBuffer *_AudMix;
 #include "platform/ps2/system/aurora_external_profiler.h" /* AURORA_MULTICORE_DEEP_PROFILER_V3_48_20261008 */
 #include "snrom.h"
 
+#include "guncon.h"
 extern "C" {
 #include "gpprim.h"
 }
@@ -750,6 +751,97 @@ static int16_t pdInputState(unsigned port, unsigned device,
     }
 }
 
+/* GunCons as Konami Justifiers. Player 1 is the blue gun,
+ * player 2 the pink one, both in port 2. A GunCon 2's direction pad drives
+ * pad 1 for the menus. */
+extern "C" int PicoJustifier2X, PicoJustifier2Y;
+static GunconAim s_GunconAim[GUNCON_PLAYERS];
+static GunconAim &s_Guncon = s_GunconAim[0];
+static bool s_JustifierGame = false;
+static int s_JustifierX = 0; /* measured aim correction, in 1/320 of the width */
+
+static void pdDetectJustifier()
+{
+    /* The core keeps the cartridge header with its bytes swapped in pairs. */
+    const unsigned char *t = media_id_header + 0x50; /* overseas title */
+
+    memset(s_GunconAim, 0, sizeof(s_GunconAim));
+    PicoIn.gunx = PicoIn.guny = 0;
+    PicoJustifier2X = 0;
+    PicoJustifier2Y = 1000;
+    s_JustifierGame = PicoDriveBridge_IsMegaDrive() &&
+                      memcmp(t, "ELHTLAE FNROECSR", 16) == 0;
+    s_JustifierX = memchr(t + 16, 'I', 8) ? -5 : 12; /* II : first game */
+}
+
+static int pdGunLogicalY()
+{
+    return (240 - ((Pico.video.reg[1] & 8) ? 240 : 224)) / 2;
+}
+
+/* Reload is a shot off the screen: GunCon 2 A or B, GunCon 1 B (its A is Start). */
+static void pdGunReload(GunconAim *a)
+{
+    const unsigned reload = a->model == 1 ? GC2_B : (GC2_A | GC2_B);
+    if (a->present && !a->trigger && (a->buttons & reload))
+        a->trigger = a->offscreen = 1;
+}
+
+static int pdGunStart(const GunconAim *a)
+{
+    return (a->buttons & (a->model == 1 ? GC2_A : GC2_START)) != 0;
+}
+
+static void pdUpdateJustifier()
+{
+    GunconUpdate(s_GunconAim, pdGunLogicalY(), 8);
+    if (!s_Guncon.present)
+        return;
+    pdGunReload(&s_GunconAim[0]);
+    pdGunReload(&s_GunconAim[1]);
+
+    const int lastLine = 239 - 2 * pdGunLogicalY();
+    const GunconAim *b = &s_GunconAim[0], *p = &s_GunconAim[1];
+    const int x = b->x * 320 / 256;
+    const int y = b->y > lastLine ? lastLine : b->y;
+    PicoIn.mouse[0] = PicoIn.mouseInt[0] = PicoIn.mouseInt[2] = (short)x;
+    PicoIn.mouse[1] = PicoIn.mouseInt[1] = PicoIn.mouseInt[3] = (short)y;
+    PicoIn.gunx = (short)s_JustifierX;
+    PicoIn.guny = b->offscreen ? 1000 : 0; /* never reached: no light */
+
+    PicoJustifier2X = p->x * 320 / 256;
+    PicoJustifier2Y = (!p->present || p->offscreen) ? 1000
+                    : (p->y > lastLine ? lastLine : p->y);
+}
+
+static void pdJustifierPads(uint16_t *masks)
+{
+    const GunconAim *b = &s_GunconAim[0], *p = &s_GunconAim[1];
+    const unsigned d = b->buttons;
+    if (d & GC2_UP)    masks[0] |= 1u << RETRO_DEVICE_ID_JOYPAD_UP;
+    if (d & GC2_DOWN)  masks[0] |= 1u << RETRO_DEVICE_ID_JOYPAD_DOWN;
+    if (d & GC2_LEFT)  masks[0] |= 1u << RETRO_DEVICE_ID_JOYPAD_LEFT;
+    if (d & GC2_RIGHT) masks[0] |= 1u << RETRO_DEVICE_ID_JOYPAD_RIGHT;
+    masks[1] = 0;
+    if (b->trigger)    masks[1] |= 1u << RETRO_DEVICE_ID_JOYPAD_Y; /* MD A: blue trigger */
+    if (pdGunStart(b)) masks[1] |= 1u << RETRO_DEVICE_ID_JOYPAD_START;
+    if (p->trigger)    masks[1] |= 1u << RETRO_DEVICE_ID_JOYPAD_L; /* MD X: pink trigger */
+    if (pdGunStart(p)) masks[1] |= 1u << RETRO_DEVICE_ID_JOYPAD_R; /* MD Z: pink start */
+}
+
+bool PicoDriveBridge_LightGunActive(void)
+{
+    return s_GameLoaded && s_JustifierGame && s_Guncon.present;
+}
+
+void PicoDriveBridge_DrawLightGun(void)
+{
+    if (PicoDriveBridge_LightGunActive())
+        GunconDrawOverlay(pdGunLogicalY());
+    if (s_GameLoaded && s_JustifierGame)
+        GunconDrawDebug();
+}
+
 static void pdApplyPortTypes()
 {
     int desired0, desired1;
@@ -773,6 +865,12 @@ static void pdApplyPortTypes()
                  ? PICO_INPUT_PAD_6BTN : PICO_INPUT_PAD_3BTN;
     else
         desired1 = PICO_INPUT_NOTHING;
+
+    if (PicoDriveBridge_LightGunActive())
+    {
+        desired0 = PICO_INPUT_PAD_3BTN;
+        desired1 = PICO_INPUT_JUSTIFIER;
+    }
 
     if (desired0 != s_LastPortType[0])
     {
@@ -1354,6 +1452,8 @@ bool PicoDriveBridge_LoadGame(const void *pData, size_t nBytes,
     PicoSetInputDevice(1, s_Use6Button ? PICO_INPUT_PAD_6BTN
                                       : PICO_INPUT_PAD_3BTN);
 
+    pdDetectJustifier();
+
     printf("[PicoDrive] loaded %s; AHW=%04x, SRAM=%d\n",
            s_ContentName, (unsigned)PicoIn.AHW,
            PicoDriveBridge_GetSRAMBytes());
@@ -1580,6 +1680,7 @@ bool PicoDriveBridge_LoadDisc(const char *pPath, const char *pSystemPath)
 
 void PicoDriveBridge_UnloadGame(void)
 {
+    s_JustifierGame = false;
     if (s_Initialized)
     {
         if (s_GameLoaded)
@@ -1873,6 +1974,9 @@ void PicoDriveBridge_RunFrame(Emu::SysInputT *pInput,
     s_pInput = pInput;
     s_pMix = pMixBuf;
 
+    /* Count only frames that reach the TV: the white flash has to be seen. */
+    if (s_JustifierGame && !skipVideo)
+        pdUpdateJustifier();
     pdApplyPortTypes();
     if (s_MouseActive)
     {
@@ -1905,6 +2009,8 @@ void PicoDriveBridge_RunFrame(Emu::SysInputT *pInput,
 
         inputMasks[0] = (uint16_t)pdJoyMask(0);
         inputMasks[1] = (uint16_t)pdJoyMask(1);
+        if (PicoDriveBridge_LightGunActive())
+            pdJustifierPads(inputMasks);
 
         /* AURORA_V6_SMS_PHYSICAL_PAUSE_CONSUME_20260828
          * Consume on the first actual emulated SMS frame, not merely host

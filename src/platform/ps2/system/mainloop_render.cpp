@@ -1474,6 +1474,8 @@ void MainLoopRender()
         if (_pSystem == _pNes && QuicknesBridge_LightGunActive())
             QuicknesBridge_DrawLightGunCursor(
                 g_GskVideoMode == GSK_VIDMODE_240P ? 2 : 4);
+        else if (_pSystem == _pSega)
+            PicoDriveBridge_DrawLightGun();
 
         //PolyTexture(NULL);
         //PolyRect(dx,dy,128,120);

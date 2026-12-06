@@ -142,6 +142,8 @@ void PicoDriveBridge_QueueMasterSystemPause(void) { (void)0; }
 void PicoDriveBridge_SetRegion(int auroraRegion) { (void)0; }
 void PicoDriveBridge_SetMouseInput(bool active, int dx, int dy, unsigned buttons) { (void)0; }
 void PicoDriveBridge_SetSkipVideo(bool skip) { (void)0; }
+bool PicoDriveBridge_LightGunActive(void) { return false; }
+void PicoDriveBridge_DrawLightGun(void) { (void)0; }
 bool PicoDriveBridge_IsSegaCD(void) { return false; }
 const char * PicoDriveBridge_GetDiscPath(void) { return ""; }
 bool PicoDriveBridge_PrepareGameSwitch(void) { return false; }

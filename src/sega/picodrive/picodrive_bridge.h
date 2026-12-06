@@ -80,6 +80,10 @@ bool PicoDriveBridge_PrefetchCdAudio(void);
 void PicoDriveBridge_SetCdMusicEnabled(bool enabled);
 bool PicoDriveBridge_GetCdMusicEnabled(void);
 
+/* GunCons as light guns */
+bool PicoDriveBridge_LightGunActive(void);
+void PicoDriveBridge_DrawLightGun(void);
+
 void PicoDriveBridge_RunFrame(Emu::SysInputT *pInput,
                               CRenderSurface *pTarget,
                               CMixBuffer *pMixBuf);
