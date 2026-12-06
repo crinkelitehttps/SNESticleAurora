@@ -71,6 +71,10 @@ Uint32 InputGetPadDpadFromAnalog(Uint32 uPad);
 /* AURORA_QN_ARKANOID_ANALOG_V2_20260828
  * Raw packed axes: rjoy_h, rjoy_v, ljoy_h, ljoy_v from LSB to MSB. */
 Uint32 InputGetPadAnalog(Uint32 uPad);
+/* GunCon 1 on a controller port: libpad button bits (active high, trigger =
+ * PAD_CIRCLE, A = PAD_START, B = PAD_CROSS) and raw position. FALSE if none. */
+Bool   InputGetNamcoGun(Uint32 *pButtons, Uint32 *pX, Uint32 *pY);
+void   InputGetPortDebug(int iPad, int *pState, int *pRd, Uint8 raw[8], Uint32 *pPolls);
 
 #ifdef __cplusplus
 }

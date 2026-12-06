@@ -724,6 +724,23 @@ void GSK_GetPceDebugState(int *fbw, int *winw, int *dw, int *magh,
     if (wide)     *wide = g_GskWidescreen;
 }
 
+void GSK_GetScanout(float *x, float *w, float *y, float *h)
+{
+    const GSGLOBAL *gs = _pGsGlobal;
+    float lines;
+
+    if (!_gsk_initialised || !gs || gs->DW <= 0 || gs->DH <= 0)
+    {
+        *x = 0.0f; *w = 2560.0f; *y = 0.0f; *h = 240.0f;
+        return;
+    }
+    lines = (_gsk_active_mode == GSK_VIDMODE_240P) ? 1.0f : 0.5f;
+    *x = (float)(gs->StartX + gs->StartXOffset);
+    *w = (float)gs->DW;
+    *y = (float)(gs->StartY + gs->StartYOffset) * lines;
+    *h = (float)gs->DH * lines;
+}
+
 void GSK_SetOverscan(int percent)
 {
     if (percent < 0)   percent = 0;

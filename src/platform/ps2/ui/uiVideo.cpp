@@ -33,6 +33,7 @@ extern "C" {
 #include "mainloop_state.h"
 #include "mainloop_input.h"
 #include "input.h"
+#include "guncon.h" /* GunCon options */
 #include "mainloop_smb.h"
 #include "audmixbuffer.h"
 #include "embedded_irx.h"   /* HddSupportIsEnabled / HddSupportSetEnabled */
@@ -2011,6 +2012,11 @@ _VideoRow(vy, 19, m_iSelect, "Exit to OSD", ""); vy += 12;
 		_VideoRow(vy, 44, m_iSelect, "Light gun",
 			QuicknesBridge_GetLightGunEnabled() ? "On" : "Off"); vy += 12;
 #endif
+		/* GunCon options, saved in gunopts.cfg. */
+		_VideoRow(vy, 46, m_iSelect, "Gun flash",
+			GunconGetFlash() ? "On" : "Off"); vy += 12;
+		_VideoRow(vy, 47, m_iSelect, "Gun player 1",
+			GunconGetGun1First() ? "GunCon 1" : "GunCon 2"); vy += 12;
 	}
 
 	/* controls / hints (clear of the vy=215 footer) */
@@ -2102,7 +2108,7 @@ void CVideoScreen::Input(Uint32 buttons, Uint32 trigger)
 			if (trigger & PAD_DOWN) pos = (pos + 1) % count;
 			m_iSelect = order[pos];
 		}
-		else if (m_iSelect >= 40 && m_iSelect <= 45 &&
+		else if (m_iSelect >= 40 && m_iSelect <= 47 &&
 		         (trigger & (PAD_UP | PAD_DOWN)))
 		{
 			static const Int32 order[] = {40,
@@ -2119,6 +2125,7 @@ void CVideoScreen::Input(Uint32 buttons, Uint32 trigger)
 #if !AURORA_NO_QUICKNES
             44,
 #endif
+            46, 47,
         };
 			const Int32 count = (Int32)(sizeof(order) / sizeof(order[0]));
 			Int32 pos = 0;
@@ -2504,6 +2511,12 @@ case 17: /* Famiclone Audio */
 			QuicknesBridge_SetLightGunEnabled(
 				!QuicknesBridge_GetLightGunEnabled());
 			break;
+		case 46:
+			GunconSetFlash(!GunconGetFlash());
+			break;
+		case 47:
+			GunconSetGun1First(!GunconGetGun1First());
+			break;
 		}
 
 
@@ -2587,7 +2600,10 @@ if (trigger & (PAD_CROSS | PAD_START))
     }
 #endif
     else
+    {
         VideoSettingsSave();
+        GunconSaveOptions(); /* SNESticle/gunopts.cfg */
+    }
 }
 }
 

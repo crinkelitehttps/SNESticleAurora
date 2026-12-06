@@ -26,6 +26,10 @@
 #include "platform/ps2/system/mainloop_safe_frameskip.h"
 #include "snppurender.h"
 #include "input.h" /* AURORA_QN_ARKANOID_ANALOG_V2_20260828 */
+#include "guncon.h"
+extern "C" {
+#include "gskit_backend.h"
+}
 
 /* AURORA_ALLCORES_PERF_V5_20260824 */
 extern "C" {
@@ -567,8 +571,34 @@ static Int32 qGunVelocityStep(Int32 current, Int32 target)
     return 80;      /* 0.3125 px/frame^2 ordinary acceleration. */
 }
 
+static GunconAim s_GunconAim[GUNCON_PLAYERS];
+static GunconAim &s_Guncon = s_GunconAim[0]; /* one Zapper for now */
+
+/* Gun buttons as NES pad bits (A B Select Start Up Down Left Right). */
+static int qGunconPad(void)
+{
+    const unsigned b = s_Guncon.buttons;
+    /* The GunCon 1 has no Start or Select: its A and B stand in for them. */
+    if (s_Guncon.model == 1)
+        return ((b & GC2_A) ? 0x08 : 0) | ((b & GC2_B) ? 0x04 : 0);
+    return ((b & GC2_A) ? 0x01 : 0) | ((b & GC2_B) ? 0x02 : 0) |
+           ((b & GC2_SELECT) ? 0x04 : 0) | ((b & GC2_START) ? 0x08 : 0) |
+           ((b & GC2_UP) ? 0x10 : 0) | ((b & GC2_DOWN) ? 0x20 : 0) |
+           ((b & GC2_LEFT) ? 0x40 : 0) | ((b & GC2_RIGHT) ? 0x80 : 0);
+}
+
 static void qUpdateLightGunAim(Emu::SysInputT *pInput)
 {
+    GunconUpdate(s_GunconAim, g_GskVideoMode == GSK_VIDMODE_240P ? 2 : 4, 20);
+    if (s_Guncon.present)
+    {
+        s_GunX = s_Guncon.x << 8;
+        s_GunY = s_Guncon.y << 8;
+        quicknes_snesticle_ext_set_lightgun_state(
+            s_Guncon.x, s_Guncon.y, s_Guncon.trigger, s_Guncon.offscreen);
+        return;
+    }
+
     unsigned ax = 0x80U, ay = 0x80U;
     bool trigger = false;
     bool offscreen = false;
@@ -1224,6 +1254,7 @@ void QuicknesBridge_RunFrame(Emu::SysInputT *pInput,
     if (s_LightGunMode != QN_GUN_NONE)
     {
         qUpdateLightGunAim(pInput);
+        p1 |= qGunconPad();
 
         if (s_LightGunMode == QN_GUN_NES_PORT2)
             p2 = 0;
@@ -1475,6 +1506,15 @@ void QuicknesBridge_DrawLightGunCursor(Int32 logicalY)
 {
     if (!QuicknesBridge_LightGunActive())
         return;
+
+    /* A real gun needs no on-screen cursor. */
+    if (s_Guncon.present)
+    {
+        GunconDrawOverlay(logicalY);
+        GunconDrawDebug();
+        return;
+    }
+    GunconDrawDebug();
 
     Int32 x = s_GunX >> 8;
     Int32 y = (s_GunY >> 8) + logicalY;

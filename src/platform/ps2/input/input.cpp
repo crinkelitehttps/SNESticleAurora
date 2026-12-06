@@ -34,6 +34,13 @@ static Uint32 _Input_PadAnalog[INPUT_MAXPADS];
 /* AURORA_SAFE_HOTPATH_V4: derived once per fresh pad report, read many times/frame. */
 static Uint32 _Input_PadAnalogDpad[INPUT_MAXPADS];
 static int    _Input_bPadConnected[INPUT_MAXPADS];
+/* GunCon 1 (Namco gun, mode 0x63): its position bytes replace the sticks. */
+static int    _Input_NamcoPad = -1;
+static Uint32 _Input_NamcoButtons, _Input_NamcoX, _Input_NamcoY;
+/* Last poll of each port, for the gun debug overlay. */
+static int    _Input_DbgState[INPUT_MAXPADS], _Input_DbgRd[INPUT_MAXPADS];
+static Uint8  _Input_DbgRaw[INPUT_MAXPADS][8];
+static Uint32 _Input_DbgPolls;
 static Bool   _Input_bInitialized = FALSE;
 static Bool   _Input_bXPad = FALSE;
 static Int32  _Input_nPads = 0;
@@ -496,6 +503,26 @@ Uint32 InputGetPadAnalog(Uint32 uPad)
     return _Input_PadAnalog[uPad];
 }
 
+Bool InputGetNamcoGun(Uint32 *pButtons, Uint32 *pX, Uint32 *pY)
+{
+    if (_Input_NamcoPad < 0 || !_Input_bPadConnected[_Input_NamcoPad])
+        return FALSE;
+    *pButtons = _Input_NamcoButtons;
+    *pX = _Input_NamcoX;
+    *pY = _Input_NamcoY;
+    return TRUE;
+}
+
+void InputGetPortDebug(int iPad, int *pState, int *pRd, Uint8 raw[8], Uint32 *pPolls)
+{
+    if (iPad < 0 || iPad >= INPUT_MAXPADS)
+        return;
+    *pState = iPad < _Input_nPads ? _Input_DbgState[iPad] : -1;
+    *pRd = _Input_DbgRd[iPad];
+    memcpy(raw, _Input_DbgRaw[iPad], 8);
+    *pPolls = _Input_DbgPolls;
+}
+
 Bool InputIsMouseConnected(void)
 {
     return _Input_bMouseConnected;
@@ -661,6 +688,7 @@ void InputInit(Bool bXLib)
     memset(_Input_PadAnalogDpad, 0, sizeof(_Input_PadAnalogDpad));
     memset(_Input_bPadConnected, 0, sizeof(_Input_bPadConnected));
     memset(_Input_PadBuf, 0, sizeof(_Input_PadBuf));
+    _Input_NamcoPad = -1;
     for (iPad = 0; iPad < INPUT_MAXPADS; iPad++)
     {
         _Input_PadAnalog[iPad] = 0x80808080U; /* both sticks centred */
@@ -729,6 +757,9 @@ void InputPoll(void)
 
         state = _Input_GetPadState(_Input_PadPort[iPad][0],
                                    _Input_PadPort[iPad][1]);
+        _Input_DbgState[iPad] = state;
+        if (iPad == 0)
+            _Input_DbgPolls++;
 
         /* Treat "definitely gone" as disconnected; everything else is
            a candidate for padRead() and the read itself is the ground
@@ -759,6 +790,8 @@ void InputPoll(void)
 
             _Input_bPadConnected[iPad] = 0;
             _Input_PadData[iPad] = 0;
+            if (_Input_NamcoPad == iPad)
+                _Input_NamcoPad = -1;
             _Input_PadAnalog[iPad] = 0x80808080U;
             _Input_PadAnalogDpad[iPad] = 0;
             continue;
@@ -770,6 +803,8 @@ void InputPoll(void)
             rd = xpadRead(_Input_PadPort[iPad][0], _Input_PadPort[iPad][1], &padStatus);
         else
             rd = padRead(_Input_PadPort[iPad][0], _Input_PadPort[iPad][1], &padStatus);
+        _Input_DbgRd[iPad] = rd;
+        memcpy(_Input_DbgRaw[iPad], &padStatus, 8);
 
         /* padRead returns 0 when the pad is connected but has no fresh
            data this frame (still negotiating, transient bus glitch,
@@ -837,6 +872,22 @@ void InputPoll(void)
 #else
         uData = 0;
 #endif
+
+        /* A GunCon 1 is handled by guncon.cpp, so its trigger (Circle),
+           A (Start) and B (Cross) never reach games as pad buttons. */
+        if ((padStatus.mode >> 4) == PAD_TYPE_NAMCOGUN)
+        {
+            _Input_NamcoPad = iPad;
+            _Input_NamcoButtons = uData;
+            _Input_NamcoX = padStatus.rjoy_h | ((Uint32)padStatus.rjoy_v << 8);
+            _Input_NamcoY = padStatus.ljoy_h | ((Uint32)padStatus.ljoy_v << 8);
+            _Input_PadData[iPad] = 0;
+            _Input_PadAnalog[iPad] = 0x80808080U;
+            _Input_PadAnalogDpad[iPad] = 0;
+            continue;
+        }
+        if (_Input_NamcoPad == iPad)
+            _Input_NamcoPad = -1;
 
         /* Keep _Input_PadData strictly digital so SNES/NES emulation
            never sees synthesised d-pad bits from the analog stick. The

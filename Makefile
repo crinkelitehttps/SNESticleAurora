@@ -842,6 +842,7 @@ SRCS := \
 	src/platform/ps2/system/mainloop_browser.cpp \
 	src/platform/ps2/system/mainloop_load.cpp \
 	src/platform/ps2/system/mainloop_input.cpp \
+	src/platform/ps2/input/guncon.cpp \
 	src/platform/ps2/system/mainloop_exec.cpp \
 	src/platform/ps2/system/mainloop_globals.cpp \
 	src/platform/ps2/system/mainloop_init.cpp \
@@ -993,7 +994,7 @@ SDK_EXTRA_IRX := ioptrap.irx poweroff.irx
 # The legacy iaddis CDVD.IRX is also no longer needed. The in-tree
 # cdfs_stream.irx registers cdfs: and streams directories instead of using
 # PS2SDK cdfs.irx's fixed 256-entry table.
-EMBED_IRX_NAMES := audsrv freesd sio2man mcman mcserv padman mtapman ps2dev9 netman smap ps2ip ps2ips smbman cdfs_stream usbd ps2mouse bdm bdmfs_fatfs usbmass_bd ps2atad ps2hdd mmceman mx4sio_bd
+EMBED_IRX_NAMES := audsrv freesd sio2man mcman mcserv padman mtapman ps2dev9 netman smap ps2ip ps2ips smbman cdfs_stream usbd ps2mouse guncon2 bdm bdmfs_fatfs usbmass_bd ps2atad ps2hdd mmceman mx4sio_bd
 
 # Pin the complete SIO2 storage/input group to one verified PS2SDK revision.
 # This prevents a future SDK update from mixing an incompatible sio2man with
@@ -1166,8 +1167,29 @@ aurora-ps2mouse-clean:
 
 clean: aurora-ps2mouse-clean
 
+# GunCon 2 USB light gun driver, built the same way as the mouse.
+AURORA_GUNCON2_DIR ?= $(CURDIR)/src/platform/ps2/iop/aurora_guncon2
+GUNCON2_IRX_PATH   ?= $(AURORA_GUNCON2_DIR)/aurora_guncon2.irx
+AURORA_GUNCON2_SOURCES := \
+	$(AURORA_GUNCON2_DIR)/Makefile \
+	$(AURORA_GUNCON2_DIR)/guncon2.c \
+	$(AURORA_GUNCON2_DIR)/imports.lst \
+	$(AURORA_GUNCON2_DIR)/irx_imports.h \
+	$(CURDIR)/src/platform/ps2/input/guncon2_rpc.h
+
+$(GUNCON2_IRX_PATH): ensure-ps2dev $(AURORA_GUNCON2_SOURCES)
+	PATH="$(PS2DEV)/iop/bin:$(PS2DEV)/bin:$(PS2SDK)/bin:$$PATH" $(MAKE) -C $(AURORA_GUNCON2_DIR) PS2SDK="$(PS2SDK)" all
+
+.PHONY: aurora-guncon2-clean
+aurora-guncon2-clean:
+	$(MAKE) -C $(AURORA_GUNCON2_DIR) PS2SDK="$(PS2SDK)" clean
+
+clean: aurora-guncon2-clean
+
 $(EMBED_DIR)/ps2mouse_irx.h: $(PS2MOUSE_IRX_PATH) | $(EMBED_DIR)
 	$(call RUN_BIN2C,$<,$@,ps2mouse_irx)
+$(EMBED_DIR)/guncon2_irx.h: $(GUNCON2_IRX_PATH) | $(EMBED_DIR)
+	$(call RUN_BIN2C,$<,$@,guncon2_irx)
 $(EMBED_DIR)/bdm_irx.h: $(BDM_IRX_PATH) | $(EMBED_DIR)
 	$(call RUN_BIN2C,$<,$@,bdm_irx)
 $(EMBED_DIR)/bdmfs_fatfs_irx.h: $(BDMFS_FATFS_IRX_PATH) | $(EMBED_DIR)

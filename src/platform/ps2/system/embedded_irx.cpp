@@ -43,6 +43,8 @@ extern "C" {
 /* Stack BDM moderna fixada (FreeUsbd mini + FAT/exFAT/GPT). */
 #include "usbd_irx.h"
 #include "ps2mouse_irx.h"
+#include "guncon2_irx.h"
+#include "guncon.h"
 #include "bdm_irx.h"
 #include "bdmfs_fatfs_irx.h"
 #include "usbmass_bd_irx.h"
@@ -315,7 +317,13 @@ static int s_usb_bdm_loaded_result = 1; /* 1 = not yet attempted */
 /* AURORA_USB_SNES_MOUSE_V1_5
  * Mouse is optional: failure must never take mass:/ down with it. */
 static int s_usb_mouse_loaded_result = 1; /* 1=not tried, 0=ready, <0=failed */
+static int s_guncon_loaded_result = 1;  /* optional, like the mouse */
 static int s_dev9_loaded_result = 1;    /* shared by HDD and network */
+
+extern "C" int GunconDriverAvailable(void)
+{
+    return s_guncon_loaded_result == 0;
+}
 
 extern "C" int UsbMouseDriverAvailable(void)
 {
@@ -388,6 +396,11 @@ extern "C" int UsbBdmLoadEmbeddedIrx(void)
     {
         s_usb_mouse_loaded_result = 0;
     }
+
+    /* GunCon 2: best-effort, must never take mass:/ down with it. */
+    ret = EmbeddedIrxLoad(guncon2_irx, sizeof(guncon2_irx), 0, NULL);
+    BootImport("guncon2", ret);
+    s_guncon_loaded_result = ret < 0 ? ret : 0;
 
     ret = EmbeddedIrxLoad(usbmass_bd_irx, sizeof(usbmass_bd_irx), 0, NULL);
     BootImport("usbmass_bd", ret);
@@ -1009,6 +1022,8 @@ extern "C" void EmbeddedIrxResetRuntimeState(void)
     s_cdfs_loaded_result = 1;
     s_usb_bdm_loaded_result = 1;
     s_usb_mouse_loaded_result = 1;
+    s_guncon_loaded_result = 1;
+    GunconResetState();
     s_dev9_loaded_result = 1;
     s_hdd_loaded = 0;
     s_hdd_mounted[0] = 0;

@@ -69,6 +69,9 @@ int GSK_Get240pFramebufferWidth(void);
 int GSK_GetActiveFramebufferWidth(void);
 
 /* AURORA_PCE_KRAZY_RUNTIME_DIAG_V11R3_20260830: hidden runtime probe retained for future diagnostics. */
+/* Where the picture is on the TV right now, in video clocks
+ * across and scanlines of one field down. */
+void GSK_GetScanout(float *x, float *w, float *y, float *h);
 void GSK_GetPceDebugState(int *fbw, int *winw, int *dw, int *magh,
                           int *startx, int *overscan, int *wide);
 

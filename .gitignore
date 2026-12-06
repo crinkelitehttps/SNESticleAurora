@@ -25,6 +25,8 @@
 # Driver PS2 Mouse: somente saidas compiladas; manter imports.lst e fontes.
 /src/platform/ps2/iop/aurora_ps2mouse/obj/
 /src/platform/ps2/iop/aurora_ps2mouse/*.irx
+/src/platform/ps2/iop/aurora_guncon2/*.irx
+/src/platform/ps2/iop/aurora_guncon2/build-imports.c
 
 # Diagnosticos e perfis locais.
 *.gcda
